@@ -1,90 +1,61 @@
-# 🚦 FusionFlowAI - Traffic Congestion Predictor
+# FusionFlowAI
 
-**FusionFlowAI** is a smart city urban intelligence platform designed to predict traffic volume (measured in **vehicles per hour**) at major high-variance bottlenecks, specifically focusing on the **Silk Board Junction in Bengaluru, KA**. 
+FusionFlowAI forecasts hourly traffic volume at Bengaluru's Silk Board Junction by combining time patterns with weather features.
 
-The platform merges temporal patterns with real-time weather observations (temperature, humidity, condition) and utilizes an **XGBoost Regressor** model to achieve high-accuracy traffic flow predictions.
+## 2. Architecture
 
----
+```text
+Traffic + weather CSVs ──> feature engineering ──> historic XGBoost model
+                                      └─────────> weather-fused XGBoost model
+                                                        │
+                                                        v
+Browser <── Next.js dashboard <── FastAPI prediction, weather, stats, admin APIs
+```
 
-## 🌟 Key Features
+The Python service loads CSV data and serialized models at startup. The Next.js client calls the FastAPI routes for forecasts, model statistics, and admin operations. Live weather is fetched from Open-Meteo for prediction requests.
 
-1.  **Dual Machine Learning Architecture**:
-    *   *Historic Baseline Model*: Traditional forecasting relying strictly on time-based cycles.
-    *   *Fused XGBoost Model*: Advanced predictive modeling integrating live weather telemetry.
-2.  **Interactive Live Dashboard**:
-    *   **24-Hour Comparative Line Chart**: Side-by-side comparison of temporal baselines, weather-calibrated forecasts, and actual data.
-    *   **Hour-by-Hour Congestion Heatmap**: Colored grid layout representing traffic density thresholds (Low, Moderate, High, Critical).
-    *   **Model Validation Table**: Compares RMSE and $R^2$ accuracy metrics with literature baselines showing error bounds reduction.
-3.  **🎓 Professor Presentation Explainer**: Collapsible card directly on the homepage explaining the math, variables, and regression formulas.
-4.  **🔒 Secure Admin Panel**:
-    *   **Live Weather Simulation**: Override the weather parameter in real-time (Sunny, Cloudy, Rainy) to show how predictions adapt.
-    *   **On-Demand Model Retraining**: Trigger asynchronous training of the XGBoost models directly from the browser.
-    *   **Database Ingestion**: Manually append new traffic logging records directly into the database.
+## 3. Guarantees & Engineering Decisions
 
----
+- Predictions are built for each hour of the requested date; actual traffic is attached only when matching records exist.
+- Historic and weather-fused models use separate feature sets, so forecasts can be compared against a time-only baseline.
+- Missing live weather falls back to fixed temperature, humidity, and condition values; missing date-specific weather in the service helper also has defaults.
+- Admin-triggered retraining runs as a FastAPI background task; failures are logged by the task. The implementation does not provide an atomic model swap or serialize concurrent retraining requests.
 
-## 🛠️ Local Installation & Run
+## 4. Measured Results / Tests
 
-We provide simple scripts to install dependencies, generate datasets, train the models, and launch both services.
+- The training script evaluates both models on a held-out 20% split with `random_state=42` and saves R², RMSE, and relative RMSE improvement in `training_summary.pkl`.
+- No automated test files or test commands are present in the repository. The numeric values in the stats endpoint are fallback display values, not a verified run of the checked-in model artifacts.
 
-### Prerequisites
-*   Python 3.10+ (Python 3.13 recommended)
-*   Node.js 18+
+## 5. How to Run
 
-### Execution Instructions
-Simply run the startup script from the root folder in your terminal:
+There are no Docker or Maven build files in this repository. Run the backend and frontend in separate terminals.
 
-*   **Windows (PowerShell)**:
-    ```powershell
-    ./run_app.ps1
-    ```
-*   **Windows (Command Prompt)**:
-    ```cmd
-    run_app.bat
-    ```
+**Backend (PowerShell):**
 
-The script will automatically configure virtual environments, compile Next.js assets, and open the dashboard at `http://localhost:3000`.
+```powershell
+cd server
+python -m venv venv
+.\venv\Scripts\python -m pip install -r requirements.txt
+.\venv\Scripts\python generate_data.py
+.\venv\Scripts\python app\models\train_models.py
+.\venv\Scripts\python -m uvicorn app.main:app --port 8000
+```
 
----
+The data generation and training commands are for creating fresh data and models. Existing CSV and model files are checked in.
 
-## 🔒 Accessing the Admin Console
-*   **Route**: `http://localhost:3000/admin`
-*   **Default Password**: `admin123` *(configurable via environment variables)*
+**Frontend (PowerShell, separate terminal):**
 
----
+```powershell
+cd client
+npm ci
+npm run dev
+```
 
-## ☁️ Cloud Deployment Guidelines (24/7 Hosting)
+Open `http://localhost:3000`. From the repository root, `./run_app.ps1` is also provided to set up dependencies and launch both services.
 
-To run the application 24/7 on the internet, you can deploy the frontend and backend separately for free:
+## 6. Tech Stack
 
-### 1. Backend FastAPI Service (Render)
-1.  Sign up on [Render](https://render.com/).
-2.  Create a new **Web Service** and connect your GitHub repository.
-3.  Configure these settings:
-    *   **Root Directory**: `server`
-    *   **Runtime**: `Python`
-    *   **Build Command**: `pip install -r requirements.txt`
-    *   **Start Command**: `python -m uvicorn app.main:app --host 0.0.0.0 --port $PORT`
-4.  Add an **Environment Variable**:
-    *   `ADMIN_PASSWORD` = `[Your_Secret_Password]` (to secure your admin panel)
-
-### 2. Frontend Next.js Client (Vercel)
-1.  Sign up on [Vercel](https://vercel.com/).
-2.  Create a new **Project** and import your GitHub repository.
-3.  Configure these settings:
-    *   **Root Directory**: `client`
-    *   **Framework Preset**: `Next.js`
-4.  Add the **Environment Variable**:
-    *   `NEXT_PUBLIC_API_BASE` = `[URL_of_your_Render_Backend_Service]`
-5.  Click **Deploy**. Vercel will build the frontend assets and host it online.
-
----
-
-## 📐 Mathematical Metrics & Formulations
-
-*   **Root Mean Square Error (RMSE)**:
-    $$\text{RMSE} = \sqrt{\frac{1}{N} \sum_{i=1}^{N} (y_i - \hat{y}_i)^2}$$
-*   **Coefficient of Determination ($R^2$ Score)**:
-    $$R^2 = 1 - \frac{\sum (y_i - \hat{y}_i)^2}{\sum (y_i - \bar{y})^2}$$
-*   **Weather categorical Label Encoding**:
-    $$\text{Sunny} \rightarrow 0, \quad \text{Cloudy} \rightarrow 1, \quad \text{Rainy} \rightarrow 2$$
+- **Backend:** Python, FastAPI, Uvicorn, pandas, scikit-learn, XGBoost, joblib
+- **Frontend:** Next.js, React, TypeScript, Tailwind CSS, Recharts
+- **Data and models:** CSV datasets; serialized XGBoost models and training summary
+- **External data:** Open-Meteo current weather API
